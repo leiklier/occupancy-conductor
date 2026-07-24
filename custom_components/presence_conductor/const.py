@@ -24,6 +24,10 @@ controller (a later PR) is the single reader, via :func:`.config.build_config`.
   ``room`` a ``room_id``; distances are floats in cm (spec §0, rule 2.1).
 - ``CONF_ROOMS`` — ``list[dict]``: ``{"room_id", "name"}``. Display names for
   the rooms referenced by zones (``room_id`` = slug of the typed room name).
+- ``CONF_OCCUPANTS`` — ``list[dict]``: ``{"entity_id", "name"}``, one per
+  tracked occupant (spec rule 6.6). ``entity_id`` is a ``person`` or
+  ``device_tracker`` entity and doubles as the core's opaque ``occupant_id``;
+  ``name`` is the friendly name captured when the occupant was configured.
 - ``CONF_TUNABLES`` — ``dict`` mirroring ``core.model.Tunables`` fields.
   Written only when the options flow saves the tunables section; missing keys
   (or the whole missing dict) fall back to the dataclass defaults in
@@ -49,8 +53,12 @@ DOMAIN = "presence_conductor"
 CONF_SENSORS = "sensors"
 CONF_ZONES = "zones"
 CONF_ROOMS = "rooms"
+CONF_OCCUPANTS = "occupants"
 CONF_TUNABLES = "tunables"
 CONF_BASELINES = "baselines"
+
+#: Entity domains an occupant tracker may come from (spec rule 6.6).
+OCCUPANT_DOMAINS: tuple[str, ...] = ("person", "device_tracker")
 
 # Entity roles: the per-sensor ``entities`` map keys, mirroring the fields of
 # ``core.events.SensorFrame`` (rule 1.1). ``detection_distance`` is part of

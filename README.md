@@ -26,6 +26,11 @@ publishing signals automations can actually use:
   the dark
 - **anyone-home** — an apartment-wide presence estimate with a slow memory,
   for automations that only need to know whether anybody is around
+- **occupant trackers** — optionally bind `person` / `device_tracker`
+  entities: while any tracked occupant is home, anyone-home is held on
+  (bridging balconies and rooms the radar does not cover), and when every
+  one of them is away with all zones empty it releases in minutes instead
+  of tens of minutes. Trackers feed home presence only, never a room
 - **zone-level diagnostics** — the per-zone estimator outputs behind every
   room (occupancy, motion, activity, confidence, dwell, pass-by) live on
   the room's device but ship disabled; enable individual entities when

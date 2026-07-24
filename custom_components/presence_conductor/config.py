@@ -15,6 +15,7 @@ from typing import Any
 from .const import (
     CONF_BASELINES,
     CONF_GATE_SIZE_CM,
+    CONF_OCCUPANTS,
     CONF_ROOMS,
     CONF_SENSORS,
     CONF_TUNABLES,
@@ -24,6 +25,7 @@ from .core.model import (
     DEFAULT_GATE_SIZE_CM,
     ConductorConfig,
     GateBaselines,
+    OccupantConfig,
     RoomConfig,
     SensorConfig,
     StatBaseline,
@@ -72,14 +74,33 @@ def build_config(options: Mapping[str, Any]) -> ConductorConfig:
     rooms = tuple(
         RoomConfig(room_id=r["room_id"], name=r["name"]) for r in options.get(CONF_ROOMS) or []
     )
+    occupants = tuple(
+        # Rule 6.6: the tracker's entity_id doubles as the core's opaque
+        # occupant_id — unique, stable, and the binding anyway.
+        OccupantConfig(occupant_id=o["entity_id"], name=o["name"])
+        for o in options.get(CONF_OCCUPANTS) or []
+    )
     return ConductorConfig(
-        sensors=sensors, zones=zones, rooms=rooms, tunables=build_tunables(options)
+        sensors=sensors,
+        zones=zones,
+        rooms=rooms,
+        occupants=occupants,
+        tunables=build_tunables(options),
     )
 
 
 def sensor_entities(options: Mapping[str, Any]) -> dict[str, dict[str, str]]:
     """The stored entity mapping: ``sensor_id -> role -> entity_id``."""
     return {s["sensor_id"]: dict(s["entities"]) for s in options.get(CONF_SENSORS) or []}
+
+
+def occupant_entities(options: Mapping[str, Any]) -> dict[str, str]:
+    """The stored occupant mapping: ``entity_id -> occupant_id`` (rule 6.6).
+
+    The ids coincide today (see :func:`build_config`), but the adapter keeps
+    reading the binding from here so the core ids stay opaque to it.
+    """
+    return {o["entity_id"]: o["entity_id"] for o in options.get(CONF_OCCUPANTS) or []}
 
 
 def baselines_from_options(options: Mapping[str, Any]) -> dict[str, ZoneBaselines]:

@@ -23,7 +23,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
     EntitySelector,
@@ -43,11 +43,13 @@ from . import discovery
 from .const import (
     ALL_ROLES,
     BINARY_ROLES,
+    CONF_OCCUPANTS,
     CONF_ROOMS,
     CONF_SENSORS,
     CONF_TUNABLES,
     CONF_ZONES,
     DOMAIN,
+    OCCUPANT_DOMAINS,
     ROLE_DETECTION_DISTANCE,
     ROLE_MOVE_ENERGY,
     ROLE_MOVING_DISTANCE,
@@ -106,6 +108,8 @@ _TUNABLE_UI: dict[str, tuple[float, float, float, str | None]] = {
     "tau_home": (60, 7200, 60, "s"),
     "theta_home_on": (0.5, 0.999, 0.01, None),
     "theta_home_off": (0.001, 0.5, 0.01, None),
+    "p_present": (0.5, 0.999, 0.01, None),
+    "tau_away": (10, 3600, 10, "s"),
 }
 _TUNABLE_FALLBACK_UI: tuple[float, float, float, str | None] = (0, 86400, 0.001, None)
 
@@ -239,6 +243,30 @@ def _rooms_option(zones: list[dict[str, Any]], room_names: dict[str, str]) -> li
     return [{"room_id": room_id, "name": room_names.get(room_id, room_id)} for room_id in ordered]
 
 
+def _occupants_schema(default: list[str]) -> vol.Schema:
+    """The occupant pickers (rule 6.6): person/device_tracker entities."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_OCCUPANTS, default=default): EntitySelector(
+                EntitySelectorConfig(domain=list(OCCUPANT_DOMAINS), multiple=True)
+            ),
+        }
+    )
+
+
+def _occupants_option(
+    hass: HomeAssistant, entity_ids: list[str], previous: list[dict[str, Any]]
+) -> list[dict[str, str]]:
+    """The CONF_OCCUPANTS list: selected trackers with captured names."""
+    previous_names = {occupant["entity_id"]: occupant["name"] for occupant in previous}
+    occupants: list[dict[str, str]] = []
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        name = (state and state.attributes.get("friendly_name")) or previous_names.get(entity_id)
+        occupants.append({"entity_id": entity_id, "name": name or entity_id})
+    return occupants
+
+
 def _unique_sensor_id(name: str, sensors: list[dict[str, Any]]) -> str:
     """Slug of the device name, suffixed on collision with an existing sensor."""
     base = slugify(name)
@@ -279,6 +307,7 @@ class PresenceConductorConfigFlow(ConfigFlow, domain=DOMAIN):
         self._sensor_index = 0
         self._zones: list[dict[str, Any]] = []
         self._rooms: dict[str, str] = {}
+        self._occupants: list[dict[str, str]] = []
 
     @staticmethod
     @callback
@@ -378,7 +407,7 @@ class PresenceConductorConfigFlow(ConfigFlow, domain=DOMAIN):
                     self._sensor_index += 1
                 if self._sensor_index < len(self._sensors):
                     return await self.async_step_zones()
-                return await self.async_step_overlap()
+                return await self.async_step_occupants()
 
         area = self._areas.get(sensor["sensor_id"])
         if user_input is not None:
@@ -405,6 +434,15 @@ class PresenceConductorConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         )
 
+    async def async_step_occupants(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Optional tracked occupants feeding anyone-home (rule 6.6)."""
+        if user_input is not None:
+            self._occupants = _occupants_option(self.hass, user_input[CONF_OCCUPANTS], [])
+            return await self.async_step_overlap()
+        return self.async_show_form(step_id="occupants", data_schema=_occupants_schema([]))
+
     async def async_step_overlap(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -418,6 +456,7 @@ class PresenceConductorConfigFlow(ConfigFlow, domain=DOMAIN):
                     CONF_SENSORS: self._sensors,
                     CONF_ZONES: self._zones,
                     CONF_ROOMS: _rooms_option(self._zones, self._rooms),
+                    CONF_OCCUPANTS: self._occupants,
                 },
             )
         return self.async_show_form(
@@ -467,7 +506,28 @@ class PresenceConductorOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Section menu."""
-        return self.async_show_menu(step_id="init", menu_options=["sensors", "zones", "tunables"])
+        return self.async_show_menu(
+            step_id="init", menu_options=["sensors", "zones", "occupants", "tunables"]
+        )
+
+    # ------------------------------------------------------------------
+    # Occupants section (rule 6.6): pick tracked person/device_tracker
+    # entities feeding anyone-home.
+    # ------------------------------------------------------------------
+
+    async def async_step_occupants(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Edit the tracked occupants, seeded from storage."""
+        stored = self._stored(CONF_OCCUPANTS)
+        if user_input is not None:
+            return self._save(
+                {CONF_OCCUPANTS: _occupants_option(self.hass, user_input[CONF_OCCUPANTS], stored)}
+            )
+        return self.async_show_form(
+            step_id="occupants",
+            data_schema=_occupants_schema([occupant["entity_id"] for occupant in stored]),
+        )
 
     # ------------------------------------------------------------------
     # Sensors section: add (discovered or manual) / remove.

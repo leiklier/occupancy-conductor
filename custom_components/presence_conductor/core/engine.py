@@ -25,6 +25,8 @@ from . import filter as filter_
 from .belief import logit
 from .events import (
     Event,
+    OccupantPresence,
+    OccupantState,
     RecordBaseline,
     SensorAvailability,
     SensorFrame,
@@ -59,6 +61,7 @@ class ConductorEngine:
         self.lam_max = logit(t.p_max)  # 4.5
         self.lam_home_on = logit(t.theta_home_on)  # 6.5
         self.lam_home_off = logit(t.theta_home_off)  # 6.5
+        self.lam_present = logit(t.p_present)  # 6.6
         #: Gate ownership per zone (rule 2.4), derived from config once at
         #: construction (7.3) like the thresholds above.
         self.owned_gates: dict[str, tuple[int, ...]] = {
@@ -99,6 +102,13 @@ class ConductorEngine:
         state = self.state
         state.enabled = snapshot.enabled  # 7.2
         state.lam_home = self.lam_prior  # 6.5
+        for occupant in self.config.occupants:
+            # 6.6/7.1: adopt current tracker states; never-reported
+            # occupants are honestly UNKNOWN. The identity floor itself is
+            # applied by fusion at start(), like every other seeded output.
+            state.occupants[occupant.occupant_id] = snapshot.occupants.get(
+                occupant.occupant_id, OccupantState.UNKNOWN
+            )
         for sensor in self.config.sensors:
             state.sensors[sensor.sensor_id] = SensorState(
                 available=snapshot.available.get(sensor.sensor_id, True)
@@ -244,6 +254,12 @@ class ConductorEngine:
                 evidence.collect_baseline_rows(self, now)
             case SensorAvailability():
                 health.on_availability(self, event, now, plan)  # 1.3
+            case OccupantPresence():
+                # 6.6: identity evidence is a plain state overwrite — the
+                # fusion refresh below applies the floor / fast away-decay.
+                # Unknown occupant ids are ignored like unknown sensors.
+                if event.occupant_id in self.state.occupants:
+                    self.state.occupants[event.occupant_id] = event.state
             case SetEnabled():
                 # 7.2: while off the engine keeps ingesting and updating
                 # (re-enable is warm); only publication is suppressed, which

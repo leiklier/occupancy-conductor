@@ -24,6 +24,8 @@ from custom_components.presence_conductor.config import baselines_from_options
 from custom_components.presence_conductor.const import DOMAIN, GATE_COUNT
 from custom_components.presence_conductor.core.engine import ConductorEngine
 from custom_components.presence_conductor.core.events import (
+    OccupantPresence,
+    OccupantState,
     SensorAvailability,
     SensorFrame,
     Tick,
@@ -715,3 +717,60 @@ async def test_unload_stops_ticks_and_timers(hass: HomeAssistant, monkeypatch, f
     hass.states.async_set(KONTOR_ENTITIES["move_energy"], "50")  # state_reported too
     await hass.async_block_till_done()
     assert len(fake.events) == submitted
+
+
+# ---------------------------------------------------------------------------
+# occupant presence (rule 6.6)
+# ---------------------------------------------------------------------------
+
+LEIK = "person.leik"
+PARTNER = "device_tracker.partner_iphone"
+
+OPTIONS_WITH_OCCUPANTS: dict[str, Any] = {
+    **OPTIONS,
+    "occupants": [
+        {"entity_id": LEIK, "name": "Leik"},
+        {"entity_id": PARTNER, "name": "Partner"},
+    ],
+}
+
+
+async def test_snapshot_adopts_occupant_states(hass: HomeAssistant, monkeypatch) -> None:
+    """7.1: current tracker states seed the snapshot; missing ones are UNKNOWN."""
+    seed_world(hass)
+    hass.states.async_set(LEIK, "home")
+    # PARTNER has no state at startup.
+    _, _controller, fake = await setup_conductor(
+        hass, monkeypatch, options=OPTIONS_WITH_OCCUPANTS, seed=False
+    )
+    assert fake.snapshot.occupants == {
+        LEIK: OccupantState.HOME,
+        PARTNER: OccupantState.UNKNOWN,
+    }
+
+
+async def test_occupant_state_changes_submit_presence(hass: HomeAssistant, monkeypatch) -> None:
+    """Tracker states fold into the 6.6 tri-state: only "home" is HOME."""
+    _, _controller, fake = await setup_conductor(hass, monkeypatch, options=OPTIONS_WITH_OCCUPANTS)
+
+    hass.states.async_set(LEIK, "home")
+    hass.states.async_set(PARTNER, "not_home")
+    hass.states.async_set(LEIK, "Work")  # a named zone is plainly elsewhere
+    hass.states.async_set(PARTNER, "unavailable")
+    await hass.async_block_till_done()
+
+    assert fake.events_of(OccupantPresence) == [
+        OccupantPresence(LEIK, OccupantState.HOME),
+        OccupantPresence(PARTNER, OccupantState.AWAY),
+        OccupantPresence(LEIK, OccupantState.AWAY),
+        OccupantPresence(PARTNER, OccupantState.UNKNOWN),
+    ]
+
+
+async def test_occupant_changes_ignored_without_occupants(hass: HomeAssistant, monkeypatch) -> None:
+    """No occupants configured: tracker churn never reaches the engine."""
+    _, _controller, fake = await setup_conductor(hass, monkeypatch)
+
+    hass.states.async_set(LEIK, "home")
+    await hass.async_block_till_done()
+    assert fake.events_of(OccupantPresence) == []

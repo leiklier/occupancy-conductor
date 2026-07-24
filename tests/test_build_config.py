@@ -12,10 +12,12 @@ from custom_components.presence_conductor.config import (
     baselines_from_options,
     build_config,
     build_tunables,
+    occupant_entities,
     sensor_entities,
 )
 from custom_components.presence_conductor.core.model import (
     GateBaselines,
+    OccupantConfig,
     RoomConfig,
     SensorConfig,
     StatBaseline,
@@ -69,6 +71,10 @@ def _options() -> dict[str, Any]:
             },
         ],
         "rooms": [{"room_id": "stue", "name": "Stue"}],
+        "occupants": [
+            {"entity_id": "person.leik", "name": "Leik"},
+            {"entity_id": "device_tracker.partner_iphone", "name": "Partner"},
+        ],
         "baselines": {
             "sofakrok": {
                 "move_mu": 0.02,
@@ -111,6 +117,11 @@ def test_build_config_full() -> None:
         ),
     )
     assert config.rooms == (RoomConfig(room_id="stue", name="Stue"),)
+    # Rule 6.6: the tracker entity_id doubles as the opaque occupant_id.
+    assert config.occupants == (
+        OccupantConfig(occupant_id="person.leik", name="Leik"),
+        OccupantConfig(occupant_id="device_tracker.partner_iphone", name="Partner"),
+    )
     # No tunables stored -> pure dataclass defaults.
     assert config.tunables == Tunables()
     # Convenience accessors from the core still work on the built config.
@@ -124,6 +135,7 @@ def test_build_config_empty_options() -> None:
     assert config.sensors == ()
     assert config.zones == ()
     assert config.rooms == ()
+    assert config.occupants == ()
     assert config.tunables == Tunables()
 
 
@@ -230,3 +242,12 @@ def test_baselines_stats_round_trip() -> None:
         "still_gate": StatBaseline(mu=0.9, sigma=0.62, fingerprint=""),
     }
     assert baselines["kontor"].stats == {}  # backward compatible (3.7)
+
+
+def test_occupant_entities_mapping() -> None:
+    """The adapter-side occupant binding (rule 6.6): entity_id -> occupant_id."""
+    assert occupant_entities(_options()) == {
+        "person.leik": "person.leik",
+        "device_tracker.partner_iphone": "device_tracker.partner_iphone",
+    }
+    assert occupant_entities({}) == {}
