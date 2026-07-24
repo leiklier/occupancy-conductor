@@ -19,6 +19,9 @@ Responsibilities (docs/ENGINE_SPEC.md):
 - Track availability of the *required* entities — the two energy roles, the
   minimum evidence path — and submit ``SensorAvailability`` on transitions
   (rule 1.3).
+- Fold occupant tracker (``person``/``device_tracker``) state changes into
+  ``OccupantPresence`` events (rule 6.6). Tri-state only, so plain state
+  changes suffice; there is no state_reported listener for trackers.
 - Persist calibration into ``entry.options[CONF_BASELINES]`` when a plan
   asks for it (rule 3.3). The options listener in ``__init__.py`` ignores
   baselines-only diffs, so this write never causes a reload loop.
@@ -61,12 +64,18 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.start import async_at_started
 
 from .calibration import CalibrationDiagnostic, CalibrationManager, baseline_payload
-from .config import sensor_entities
+from .config import occupant_entities, sensor_entities
 from .const import DOMAIN, GATE_ROLES
-from .core.events import Event, SensorAvailability, Tick
+from .core.events import Event, OccupantPresence, SensorAvailability, Tick
 from .core.model import ConductorConfig, EngineState, InitialSnapshot
 from .core.plan import BaselineRecorded, PassBy, Plan
-from .observation import FRAME_ROLES, SensorView, build_view, required_available
+from .observation import (
+    FRAME_ROLES,
+    SensorView,
+    build_view,
+    occupant_presence,
+    required_available,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -130,6 +139,9 @@ class PresenceConductorController:
             for role in (*FRAME_ROLES, *GATE_ROLES):
                 if (entity_id := roles.get(role)) is not None:
                     self._sensor_role_by_entity[entity_id] = (sensor_id, role)
+
+        #: Occupant tracker map (rule 6.6): ``entity_id -> occupant_id``.
+        self._occupant_by_entity: dict[str, str] = occupant_entities(entry.options)
 
         #: Cached per-sensor views (the frame source, rule 1.1).
         self._views: dict[str, SensorView] = {
@@ -249,6 +261,12 @@ class PresenceConductorController:
                     event_filter=self._is_tracked_state_report,
                 )
             )
+        if self._occupant_by_entity:
+            self._unsubs.append(
+                async_track_state_change_event(
+                    self.hass, sorted(self._occupant_by_entity), self._on_occupant_event
+                )
+            )
 
     @callback
     def _is_tracked_state_report(self, data: EventStateReportedData) -> bool:
@@ -298,6 +316,12 @@ class PresenceConductorController:
             # frame would count as recovery in the engine (1.3), so none is
             # submitted until availability returns.
             self.submit(view.frame(sensor_id))
+
+    @callback
+    def _on_occupant_event(self, event: HAEvent[EventStateChangedData]) -> None:
+        """Rule 6.6: fold one tracker state change into occupant presence."""
+        occupant_id = self._occupant_by_entity[event.data["entity_id"]]
+        self.submit(OccupantPresence(occupant_id, occupant_presence(event.data["new_state"])))
 
     @callback
     def _on_tick_interval(self, _now: datetime) -> None:

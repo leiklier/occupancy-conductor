@@ -23,6 +23,10 @@ Supporting documents are deliberately non-normative:
 - **Zone:** one distance interval `[near_cm, far_cm]` of exactly one sensor.
   Zones are the estimation unit.
 - **Room:** a set of zones. Rooms are the fusion unit.
+- **Occupant:** one tracked person identified by an opaque `occupant_id`
+  (bound by the adapter to a `person`/`device_tracker` entity). Occupants
+  are apartment-scope identity evidence feeding home fusion only (6.6);
+  they never belong to a zone or room.
 - **Belief:** each zone stores a bounded accumulator `lambda`; `confidence =
   sigmoid(lambda)` is a monotone occupancy score, not a calibrated posterior
   probability. Evidence learns the empty distribution only (8.7).
@@ -242,7 +246,21 @@ count. See [Estimator rationale](ESTIMATOR_RATIONALE.md) for derivations.
 - **6.5 Home presence.** Any occupied healthy zone raises `lambda_home`
   immediately. With all zones empty it relaxes toward its prior with
   `tau_home` (default 20 minutes) and uses hysteresis. If every zone is
-  unhealthy, home presence is unknown.
+  unhealthy, home presence is unknown — unless a tracked occupant is home
+  (6.6), the one decisive evidence a blind radar cannot invalidate.
+- **6.6 Occupant presence.** Each configured occupant carries a tri-state:
+  `home`, `away`, or `unknown` (unavailable or never-reported trackers).
+  Identity evidence is asymmetric. *Home is a floor:* while any occupant is
+  home, `lambda_home` is pinned at or above `logit(p_present)` — above the
+  on threshold by design, so a known occupant forces anyone-home on
+  regardless of radar coverage (brief pass-throughs, the balcony). *Away is
+  a corroboration, never a veto:* trackers misreport absence (Wi-Fi sleep,
+  BLE range), so all-occupants-away never forces anyone-home off; it only
+  switches the empty-zones decay from `tau_home` to the fast `tau_away` —
+  the corroborated departure radar alone cannot distinguish from "not
+  seen". `unknown` occupants are ignored on both sides: they neither pin
+  the floor nor count as departed. With no occupants configured, 6.5 is
+  unchanged.
 
 ## 7. Lifecycle
 
@@ -259,7 +277,9 @@ count. See [Estimator rationale](ESTIMATOR_RATIONALE.md) for derivations.
 - **8.1** Gate evidence is implemented but experimental and off by default.
   Device engineering-mode setup remains outside this repository.
 - **8.2** The integration never writes radar thresholds or timeouts.
-- **8.3** Door, PIR, media, and other non-radar evidence are out of scope.
+- **8.3** Door, PIR, media, and other non-radar evidence are out of scope,
+  with one exception: occupant trackers feed home fusion (6.6) — and only
+  home fusion, never a zone or room.
 - **8.4** Multi-target tracking is out of scope.
 - **8.5** `tools/replay.py` is the offline regression harness for production
   history and transition metrics.
@@ -302,4 +322,6 @@ Rules above define their behavior.
 | Calibration | `baseline_duration` | `300 s` |
 | Activity | `t_dwell`, `t_settle` | `45 s`, `30 s` |
 | Home | `tau_home` | `1200 s` |
+| Home | `p_present` | `0.90` |
+| Home | `tau_away` | `120 s` |
 | Home | `theta_home_on`, `theta_home_off` | `0.80`, `0.20` |

@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import belief
+from .events import OccupantState
 from .model import ACTIVITY_SEVERITY, Activity, Health, ZoneState
 
 if TYPE_CHECKING:
@@ -65,12 +66,27 @@ def _refresh_rooms(engine: ConductorEngine) -> None:
 
 
 def _refresh_home(engine: ConductorEngine, dt: float) -> None:
-    """Home-level presence (6.5)."""
+    """Home-level presence (6.5) fused with occupant presence (6.6).
+
+    Identity evidence is deliberately asymmetric: a tracker at home is
+    strong presence evidence (the floor below), but a tracker away is only
+    fallible absence evidence (phones sleep, BLE is short-range) — it never
+    forces anyone-home off, it merely unlocks the fast decay when the radar
+    corroborates with every healthy zone empty.
+    """
     state = engine.state
+    t = engine.config.tunables
     healthy = _healthy(engine, [z.zone_id for z in engine.config.zones])
-    if not healthy:
+    # 6.6: occupant summary, config order (7.3). UNKNOWN occupants are
+    # ignored: they neither pin the floor nor count as departed.
+    occupants = [state.occupants[o.occupant_id] for o in engine.config.occupants]
+    any_home = any(s is OccupantState.HOME for s in occupants)
+    all_away = bool(occupants) and all(s is OccupantState.AWAY for s in occupants)
+    if not healthy and not any_home:
         # 6.5: all zones unhealthy -> anyone_home publishes unknown.
         # lam_home freezes: with no data, decaying would claim knowledge.
+        # All-away is not decisive enough to override (6.6): the fast decay
+        # needs empty-zone corroboration a blind radar cannot give.
         state.anyone_home = None
         state.home_confidence = None
         return
@@ -83,10 +99,16 @@ def _refresh_home(engine: ConductorEngine, dt: float) -> None:
         # 6.5: with all zones empty, decay toward the empty prior with
         # tau_home — deliberately much slower than zone decay, because the
         # sensors do not cover every room: all-zones-empty means "not seen
-        # lately", not "gone".
-        state.lam_home = belief.decay_toward(
-            state.lam_home, engine.lam_prior, dt, engine.config.tunables.tau_home
-        )
+        # lately", not "gone". 6.6: when every tracked occupant is also
+        # confidently away, "gone" is corroborated — decay with tau_away.
+        tau = t.tau_away if all_away else t.tau_home
+        state.lam_home = belief.decay_toward(state.lam_home, engine.lam_prior, dt, tau)
+    if any_home:
+        # 6.6: the identity floor. lam_present > lam_home_on by design, so
+        # a known occupant holds anyone-home on regardless of radar
+        # coverage (brief pass-throughs, the balcony) — including while
+        # every zone is unhealthy, where it also keeps the output published.
+        state.lam_home = max(state.lam_home, engine.lam_present)
     state.lam_home = belief.clamp(state.lam_home, engine.lam_min, engine.lam_max)  # 4.5
     # 6.5: binary follows hysteresis thresholds like 4.3.
     if not engine._home_on and state.lam_home >= engine.lam_home_on:

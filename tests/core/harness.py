@@ -26,11 +26,18 @@ rate of a fully quiet zone is ``(k_move + k_still) * Z_EMPTY - k_bias``.
 from __future__ import annotations
 
 from custom_components.presence_conductor.core.engine import ConductorEngine
-from custom_components.presence_conductor.core.events import GATE_COUNT, Event, SensorFrame, Tick
+from custom_components.presence_conductor.core.events import (
+    GATE_COUNT,
+    Event,
+    OccupantState,
+    SensorFrame,
+    Tick,
+)
 from custom_components.presence_conductor.core.model import (
     ConductorConfig,
     GateBaselines,
     InitialSnapshot,
+    OccupantConfig,
     RoomConfig,
     RoomState,
     SensorConfig,
@@ -87,9 +94,17 @@ DEFAULT_ZONES = (
 )
 
 
+#: Tracked occupants (rule 6.6) used by occupant-presence tests; the default
+#: config has none, so 6.5 behavior stays byte-identical for every other test.
+LEIK = "person_leik"
+PARTNER = "person_partner"
+DEFAULT_OCCUPANTS = (OccupantConfig(LEIK, "Leik"), OccupantConfig(PARTNER, "Partner"))
+
+
 def make_config(
     *,
     zones: tuple[ZoneConfig, ...] = DEFAULT_ZONES,
+    occupants: tuple[OccupantConfig, ...] = (),
     **tunable_overrides: float,
 ) -> ConductorConfig:
     return ConductorConfig(
@@ -100,6 +115,7 @@ def make_config(
         ),
         zones=zones,
         rooms=(RoomConfig("kontor", "Kontor"), RoomConfig("stue", "Stue")),
+        occupants=occupants,
         tunables=Tunables(**tunable_overrides),
     )
 
@@ -113,6 +129,7 @@ def make_snapshot(
     mu: float = MU,
     sigma: float = SIGMA,
     gate_floors: dict[str, dict[int, GateBaselines]] | None = None,
+    occupants: dict[str, OccupantState] | None = None,
 ) -> InitialSnapshot:
     return InitialSnapshot(
         frames=frames or {},
@@ -123,6 +140,7 @@ def make_snapshot(
             )
             for z in config.zones
         },
+        occupants=occupants or {},
         enabled=enabled,
     )
 
@@ -356,9 +374,11 @@ class Harness:
             (room_id, r.occupied, r.motion, r.confidence, str(r.activity), r.settled)
             for room_id, r in s.rooms.items()
         )
+        occupants = tuple((occupant_id, str(state)) for occupant_id, state in s.occupants.items())
         return (
             zones,
             rooms,
+            occupants,
             s.lam_home,
             s.anyone_home,
             s.home_confidence,

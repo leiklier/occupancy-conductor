@@ -13,10 +13,16 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    STATE_HOME,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import HomeAssistant, State
 
-from .config import baselines_from_options, sensor_entities
+from .config import baselines_from_options, occupant_entities, sensor_entities
 from .const import (
     ENERGY_ROLES,
     GATE_COUNT,
@@ -31,7 +37,7 @@ from .const import (
     ROLE_STILL_TARGET,
     ROLE_TARGET,
 )
-from .core.events import SensorFrame
+from .core.events import OccupantState, SensorFrame
 from .core.model import InitialSnapshot
 
 UNAVAILABLE_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN)
@@ -166,6 +172,20 @@ class SensorView:
         )
 
 
+def occupant_presence(state: State | None) -> OccupantState:
+    """Fold one ``person``/``device_tracker`` state into the 6.6 tri-state.
+
+    Only ``home`` is HOME; named zones ("Work") and ``not_home`` are both
+    plainly elsewhere. Unavailable or never-reported trackers are UNKNOWN —
+    the honest state that neither pins the floor nor counts as departed.
+    """
+    if state is None or state.state in UNAVAILABLE_STATES:
+        return OccupantState.UNKNOWN
+    if state.state == STATE_HOME:
+        return OccupantState.HOME
+    return OccupantState.AWAY
+
+
 def required_available(hass: HomeAssistant, roles: Mapping[str, str]) -> bool:
     """Whether every required aggregate-energy entity is live (rule 1.3)."""
     for role in ENERGY_ROLES:
@@ -196,9 +216,15 @@ def build_initial_snapshot(hass: HomeAssistant, options: Mapping[str, Any]) -> I
         view = build_view(hass, roles)
         available[sensor_id] = view.available
         frames[sensor_id] = view.frame(sensor_id) if view.available else None
+    occupants = {
+        # Rule 6.6/7.1: adopt current tracker states at startup.
+        occupant_id: occupant_presence(hass.states.get(entity_id))
+        for entity_id, occupant_id in occupant_entities(options).items()
+    }
     return InitialSnapshot(
         frames=frames,
         available=available,
         baselines=baselines_from_options(options),
+        occupants=occupants,
         enabled=True,
     )

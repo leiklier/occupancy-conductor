@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from .belief import sigmoid
-from .events import SensorFrame
+from .events import OccupantState, SensorFrame
 
 
 class Activity(StrEnum):
@@ -79,6 +79,19 @@ class RoomConfig:
     """A named set of zones, possibly from different sensors (§0)."""
 
     room_id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class OccupantConfig:
+    """One tracked occupant feeding home presence (rule 6.6).
+
+    ``occupant_id`` is opaque; the adapter binds it to a ``person`` /
+    ``device_tracker`` entity. Occupants are apartment-scope: they never
+    belong to a zone or room, only to home fusion (6.6).
+    """
+
+    occupant_id: str
     name: str
 
 
@@ -187,6 +200,16 @@ class Tunables:
     tau_home: float = 1200.0
     theta_home_on: float = 0.80
     theta_home_off: float = 0.20
+    #: Occupant presence (rule 6.6). ``p_present`` is the confidence floor
+    #: pinned under ``lambda_home`` while any tracked occupant is home —
+    #: above ``theta_home_on`` by design, so a known occupant forces
+    #: anyone-home on regardless of radar coverage (the balcony / brief-pass
+    #: cases). ``tau_away`` is the fast home-decay time constant used only
+    #: when *every* tracked occupant is confidently away and no zone is
+    #: occupied: the one corroborated-departure case that pure mmWave, which
+    #: cannot tell "gone" from "not seen", could never decay quickly.
+    p_present: float = 0.90
+    tau_away: float = 120.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +221,9 @@ class ConductorConfig:
     #: Explicit room declarations (naming). Rooms referenced by zones but not
     #: declared here still fuse; they simply have no display name.
     rooms: tuple[RoomConfig, ...] = ()
+    #: Tracked occupants feeding home fusion (rule 6.6). Empty keeps 6.5
+    #: unchanged: home presence is then pure radar evidence.
+    occupants: tuple[OccupantConfig, ...] = ()
     tunables: Tunables = field(default_factory=Tunables)
 
     def sensor(self, sensor_id: str) -> SensorConfig:
@@ -439,6 +465,8 @@ class EngineState:
     zones: dict[str, ZoneState] = field(default_factory=dict)
     sensors: dict[str, SensorState] = field(default_factory=dict)
     rooms: dict[str, RoomState] = field(default_factory=dict)
+    #: Tracked occupant presence (rule 6.6), keyed by ``occupant_id``.
+    occupants: dict[str, OccupantState] = field(default_factory=dict)
     #: Home-level belief that someone is in the apartment (rule 6.5).
     lam_home: float = 0.0
     #: Published home presence; ``None`` when all zones are unhealthy (6.5).
@@ -526,4 +554,7 @@ class InitialSnapshot:
     #: Persisted calibration per zone (rule 3.3); missing zones use the
     #: ``Tunables`` defaults.
     baselines: Mapping[str, ZoneBaselines] = field(default_factory=dict)
+    #: Current tracked-occupant presence (rule 6.6); missing occupants seed
+    #: as UNKNOWN — honest for a tracker that has not reported yet.
+    occupants: Mapping[str, OccupantState] = field(default_factory=dict)
     enabled: bool = True

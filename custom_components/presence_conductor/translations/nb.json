@@ -61,6 +61,16 @@
           "add_another_zone": "Slå på for å skjære ut enda en sone av denne sensorens rekkevidde."
         }
       },
+      "occupants": {
+        "title": "Sporede beboere",
+        "description": "Velg eventuelt person- eller enhetssporer-entiteter for de som bor her. Så lenge én av dem er hjemme, holdes noen-hjemme på — også på balkongen og i rom radaren ikke dekker. Når alle er borte og alle soner er tomme, slipper noen-hjemme raskt. Utilgjengelige sporere ignoreres.",
+        "data": {
+          "occupants": "Beboersporere"
+        },
+        "data_description": {
+          "occupants": "Person-entiteter anbefales — de kombinerer alle sporerne til en person (Wi-Fi, BLE, GPS). La stå tom for å holde noen-hjemme radarbasert."
+        }
+      },
       "overlap": {
         "title": "Overlappende soner",
         "description": "Soner fra ulike sensorer overlapper i samme rom:\n\n{overlaps}\n\nSeparasjon i samme rom hviler på ikke-overlappende avstandsintervaller — overlapp betyr at begge sensorene vil gjøre krav på samme mål. Dette er en advarsel, ikke en feil: send inn for å beholde konfigurasjonen likevel, eller juster den senere via Konfigurer."
@@ -89,6 +99,7 @@
         "menu_options": {
           "sensors": "Sensorer — legg til eller fjern mmWave-enheter",
           "zones": "Soner — rom, avstandsutsnitt, reserve",
+          "occupants": "Beboere — sporere som mater noen-hjemme",
           "tunables": "Justeringer — bevisvekter, terskler, tider"
         }
       },
@@ -168,6 +179,16 @@
           "fallback": "Bevis uten brukbar avstandsmåling tilskrives denne sonen. Maks én per sensor; uten en brukes sensorens nærmeste sone."
         }
       },
+      "occupants": {
+        "title": "Sporede beboere",
+        "description": "Velg eventuelt person- eller enhetssporer-entiteter for de som bor her. Så lenge én av dem er hjemme, holdes noen-hjemme på — også på balkongen og i rom radaren ikke dekker. Når alle er borte og alle soner er tomme, slipper noen-hjemme raskt. Utilgjengelige sporere ignoreres.",
+        "data": {
+          "occupants": "Beboersporere"
+        },
+        "data_description": {
+          "occupants": "Person-entiteter anbefales — de kombinerer alle sporerne til en person (Wi-Fi, BLE, GPS). La stå tom for å holde noen-hjemme radarbasert."
+        }
+      },
       "overlap": {
         "title": "Overlappende soner",
         "description": "Soner fra ulike sensorer overlapper i samme rom:\n\n{overlaps}\n\nSeparasjon i samme rom hviler på ikke-overlappende avstandsintervaller — overlapp betyr at begge sensorene vil gjøre krav på samme mål. Dette er en advarsel, ikke en feil: send inn for å lagre likevel."
@@ -217,7 +238,9 @@
           "t_settle": "Ro-tid",
           "tau_home": "Hjemme-henfallstidskonstant",
           "theta_home_on": "På-terskel for noen hjemme",
-          "theta_home_off": "Av-terskel for noen hjemme"
+          "theta_home_off": "Av-terskel for noen hjemme",
+          "p_present": "Konfidensgulv for beboer hjemme",
+          "tau_away": "Henfallstidskonstant for bekreftet borte"
         },
         "data_description": {
           "margin_cm": "Slakk i sonemasken som absorberer radarens interpolerte avstandsutjevning.",
@@ -261,7 +284,9 @@
           "t_settle": "Stillhetskanaldominans som kreves før sonen regnes som i ro.",
           "tau_home": "Henfallstidskonstant for noen-hjemme når alle soner er tomme — bevisst langsom, siden sensorene ikke dekker alle rom.",
           "theta_home_on": "Noen hjemme slås på ved denne konfidensen.",
-          "theta_home_off": "Noen hjemme slås av ved denne konfidensen."
+          "theta_home_off": "Noen hjemme slås av ved denne konfidensen.",
+          "p_present": "Noen-hjemme-konfidensen holdes minst så høy så lenge en sporet beboer er hjemme; hold den over på-terskelen for noen hjemme.",
+          "tau_away": "Rask nedtrapping av noen-hjemme, brukt bare når alle sporede beboere er borte og alle soner er tomme."
         }
       }
     },

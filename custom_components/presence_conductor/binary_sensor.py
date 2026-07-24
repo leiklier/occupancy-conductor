@@ -181,7 +181,7 @@ class RoomSettledSensor(RoomBinarySensor):
 
 
 class AnyoneHomeSensor(ConductorEntity, BinarySensorEntity):
-    """Home-level presence (rule 6.5)."""
+    """Home-level presence (rules 6.5, 6.6)."""
 
     _attr_device_class = BinarySensorDeviceClass.PRESENCE
     _attr_translation_key = "anyone_home"
@@ -198,3 +198,14 @@ class AnyoneHomeSensor(ConductorEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return self.engine_state.anyone_home
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        # Rule 6.6 observability: the tracked-occupant tri-states behind the
+        # identity floor and fast away-decay. Empty when none are configured.
+        return {
+            "occupants": {
+                occupant.name: str(self.engine_state.occupants[occupant.occupant_id])
+                for occupant in self.controller.config.occupants
+            }
+        }

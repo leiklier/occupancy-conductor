@@ -17,7 +17,7 @@ from collections.abc import Iterable
 
 from custom_components.presence_conductor.core import gating
 from custom_components.presence_conductor.core.belief import logit, sigmoid
-from custom_components.presence_conductor.core.events import Event, SetEnabled
+from custom_components.presence_conductor.core.events import Event, OccupantState, SetEnabled
 from custom_components.presence_conductor.core.model import (
     Activity,
     ChannelStats,
@@ -48,6 +48,10 @@ class FakeEngine:
         self.state = EngineState()
         self.state.lam_home = logit(t.p_prior)
         self.state.home_confidence = sigmoid(self.state.lam_home)
+        for occupant in config.occupants:
+            self.state.occupants[occupant.occupant_id] = snapshot.occupants.get(
+                occupant.occupant_id, OccupantState.UNKNOWN
+            )
         for sensor in config.sensors:
             self.state.sensors[sensor.sensor_id] = SensorState(
                 available=snapshot.available.get(sensor.sensor_id, True)

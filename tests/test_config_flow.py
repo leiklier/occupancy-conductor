@@ -226,6 +226,14 @@ async def test_full_happy_path(hass: HomeAssistant) -> None:
         result["flow_id"], _zone_input("Spisebord", "Stue", 260, 450)
     )
 
+    # Occupants (rule 6.6): optional trackers; names captured at save time.
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "occupants"
+    hass.states.async_set("person.leik", "home", {"friendly_name": "Leik"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"occupants": ["person.leik", "device_tracker.partner_iphone"]}
+    )
+
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Presence Conductor"
     assert result["data"] == {}
@@ -304,6 +312,12 @@ async def test_full_happy_path(hass: HomeAssistant) -> None:
             {"room_id": "kontor", "name": "Kontor"},
             {"room_id": "stue", "name": "Stue"},
         ],
+        # The friendly name is captured when known; an unknown entity keeps
+        # its entity_id as the display name.
+        "occupants": [
+            {"entity_id": "person.leik", "name": "Leik"},
+            {"entity_id": "device_tracker.partner_iphone", "name": "device_tracker.partner_iphone"},
+        ],
     }
 
 
@@ -324,6 +338,8 @@ async def test_overlap_warning_path(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _zone_input("Spisebord", "Stue", 200, 450)
     )
+    assert result["step_id"] == "occupants"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"occupants": []})
 
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "overlap"
@@ -388,6 +404,8 @@ async def test_manual_sensor_path(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _zone_input("Bad", "Bad")
     )
+    assert result["step_id"] == "occupants"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"occupants": []})
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     options = dict(result["result"].options)
@@ -489,6 +507,8 @@ async def test_second_fallback_same_sensor_rejected(hass: HomeAssistant) -> None
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], _zone_input("Kontor dør", "Kontor", 150, 400)
     )
+    assert result["step_id"] == "occupants"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"occupants": []})
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -624,6 +644,43 @@ async def test_options_reject_inverted_attack_gap(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "invalid_attack_gap"}
     assert entry.options["tunables"] == _base_options()["tunables"]
+
+
+async def test_options_occupants_roundtrip(hass: HomeAssistant) -> None:
+    """Add trackers via the occupants section (rule 6.6); merge preserves the rest."""
+    entry = await _add_entry(hass)
+
+    hass.states.async_set("person.leik", "not_home", {"friendly_name": "Leik"})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "occupants"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "occupants"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"occupants": ["person.leik", "device_tracker.partner_iphone"]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["occupants"] == [
+        {"entity_id": "person.leik", "name": "Leik"},
+        {"entity_id": "device_tracker.partner_iphone", "name": "device_tracker.partner_iphone"},
+    ]
+    # Everything else — notably runtime-written baselines — survives the merge.
+    assert entry.options["baselines"] == _base_options()["baselines"]
+
+    # Re-edit: stored trackers are preselected, and a kept tracker whose
+    # state is currently gone falls back to its previously captured name.
+    hass.states.async_remove("person.leik")
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "occupants"}
+    )
+    markers = {str(key): key for key in result["data_schema"].schema}
+    assert markers["occupants"].default() == ["person.leik", "device_tracker.partner_iphone"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"occupants": ["person.leik"]}
+    )
+    assert entry.options["occupants"] == [{"entity_id": "person.leik", "name": "Leik"}]
 
 
 async def test_options_remove_sensor(hass: HomeAssistant) -> None:

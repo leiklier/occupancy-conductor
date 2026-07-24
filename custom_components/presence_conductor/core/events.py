@@ -12,6 +12,7 @@ The adapter is responsible for:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 #: Number of LD2410 distance gates (``g0..g8``, rules 1.1, 2.4). Fixed by
 #: the radar in both resolution modes; the resolution changes the gate
@@ -61,6 +62,34 @@ class SensorFrame(Event):
     #: sensor-wide epoch to distinguish a genuinely re-observed plateau
     #: from a cache repeated by ticks while the device is silent (3.3).
     frame_obs: int = 0
+
+
+class OccupantState(StrEnum):
+    """Tri-state presence of one tracked occupant (rule 6.6).
+
+    ``HOME`` and ``AWAY`` are decisive; ``UNKNOWN`` is the honest state for a
+    tracker that is unavailable or has never reported — it is neither counted
+    as present nor as departed, so it never on its own unlocks the fast
+    away-decay (6.6) or pins the present floor.
+    """
+
+    HOME = "home"
+    AWAY = "away"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class OccupantPresence(Event):
+    """A tracked occupant's presence changed (rule 6.6).
+
+    ``occupant_id`` is opaque to the core (the adapter derives it from a
+    ``person`` / ``device_tracker`` entity). Home presence is apartment-scope
+    identity evidence, distinct from the anonymous, located mmWave frames — it
+    only feeds home fusion (6.6), never a zone or room.
+    """
+
+    occupant_id: str
+    state: OccupantState
 
 
 @dataclass(frozen=True, slots=True)
